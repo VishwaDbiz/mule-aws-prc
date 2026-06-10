@@ -1,0 +1,83 @@
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+	xmlns:doc="http://www.mulesoft.org/schema/mule/documentation"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http"
+	xmlns:mcp="http://www.mulesoft.org/schema/mule/mcp"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd  http://www.mulesoft.org/schema/mule/mcp http://www.mulesoft.org/schema/mule/mcp/current/mule-mcp.xsd  http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd  http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd">
+	<http:listener-config name="Http-Listener-config">
+		<http:listener-connection host="0.0.0.0"
+			port="8081"></http:listener-connection>
+	</http:listener-config>
+	<mcp:server-config name="MCP-Server"
+		serverName="weather-mule-mcp-server" serverVersion="1.0.0">
+		<mcp:streamable-http-server-connection
+			listenerConfig="Http-Listener-config" responseContentType="JSON"></mcp:streamable-http-server-connection>
+	</mcp:server-config>
+	<http:request-config name="HTTP-Request-config">
+		<http:request-connection
+			host="api.weather.gov" protocol="HTTPS"></http:request-connection>
+	</http:request-config>
+	<flow name="getWeatherAlerts">
+		<mcp:tool-listener config-ref="MCP-Server"
+			doc:name="Tool-listener" name="get_weather_alerts">
+			<reconnect blocking="false"></reconnect>
+			<mcp:description><![CDATA[Get active weather alerts from the National Weather Service. Can filter by state/area.]]></mcp:description>
+			<mcp:parameters-schema><![CDATA[{ 
+"$schema": "http://json-schema.org/draft-07/schema#", 
+"title": "Generated schema for Root", 
+"type": "object", 
+"properties": { 
+"area": { 
+"type": "string", 
+"description": "Two-character state code (e.g., 'KS' for Kansas). Optional.", 
+"pattern": "^[A-Z]{2}$", 
+"examples": ["KS", "CA", "TX", "FL"] 
+} 
+}, 
+"required": ["area"]
+}]]></mcp:parameters-schema>
+			<mcp:responses>
+				<mcp:text-tool-response-content
+					priority="1" text="#[payload.^raw]">
+					<mcp:audience>
+						<mcp:audience-item value="ASSISTANT"></mcp:audience-item>
+					</mcp:audience>
+				</mcp:text-tool-response-content>
+			</mcp:responses>
+		</mcp:tool-listener>
+		<http:request config-ref="HTTP-Request-config"
+			doc:id="e46ee64d-a15b-4c29-a561-c73a51225ec0" doc:name="Request"
+			url="https://api.weather.gov/alerts/active/area/{state}">
+			<http:uri-params><![CDATA[#[%dw 2.0 
+output application/java 
+--- 
+{ 
+"state" : payload.area
+} 
+]]]></http:uri-params>
+		</http:request>
+		<ee:transform
+			doc:id="076dc39a-3f18-4817-8349-1c9fda300db4" doc:name="Transform">
+			<ee:message>
+				<ee:set-payload
+					doc:id="ac7e3ac2-eff4-473c-badb-4c9db0f1db92"
+					doc:name="Set payload"><![CDATA[%dw 2.0 
+output application/json 
+--- 
+"active_alerts_summary": payload.features filter 
+($.properties.status == "Actual" and $.properties.expires > 
+now()) map { 
+"event": $.properties.event, 
+"severity": $.properties.severity, 
+"areas": $.properties.areaDesc, 
+"expires": $.properties.expires, 
+"headline": $.properties.headline 
+} 
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<logger doc:id="dff5640f-55ec-48b1-ae60-3f50ac635f15"
+			doc:name="Logger" message="#[payload]"></logger>
+	</flow>
+</mule>
